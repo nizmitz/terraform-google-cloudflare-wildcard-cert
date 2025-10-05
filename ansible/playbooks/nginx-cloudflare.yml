@@ -1,0 +1,54 @@
+---
+
+- name: Cloudflare SSL setup
+  hosts: all
+  gather_facts: false
+  become: true
+  handlers:
+  tasks:
+    - name: Install all prerequisites
+      ansible.builtin.package:
+        name:
+          - nginx
+          - certbot
+          - python3-certbot-nginx
+          - python3-certbot-dns-cloudflare
+        state: present
+
+    - name: Create cloudflare.ini file
+      ansible.builtin.lineinfile:
+        dest: /etc/letsencrypt/cloudflare.ini
+        line: "dns_cloudflare_api_token =  {{ cloudflare_api_key }}"
+        mode: '0600'
+        create: true
+
+    - name: check if ssl is already created
+      ansible.builtin.stat:
+        path: /etc/letsencrypt/archive/{{ domain_name }}/fullchain1.pem
+      register: ssl_exists
+
+    - name: Trigger certbot
+      ansible.builtin.shell: certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/letsencrypt/cloudflare.ini -d "*.{{ domain_name }}" -d "{{ domain_name }}" --agree-tos --email "{{ email }}"
+      when: not ssl_exists.stat.exists
+
+    - name: create temp ssl directory
+      ansible.builtin.file:
+        path: ./ssl/{{ domain_name }}
+        state: directory
+        mode: '0700'
+
+    - name: Copy SSL Cert to local directory
+      become: true
+      ansible.builtin.fetch:
+        src: /etc/letsencrypt/archive/{{ domain_name }}/fullchain1.pem
+        dest: ./../../ssl/{{ domain_name }}/fullchain.pem
+        mode: '0644'
+        flat: true
+
+    - name: Copy SSL Key to local directory
+      become: true
+      ansible.builtin.fetch:
+        src: /etc/letsencrypt/archive/{{ domain_name }}/privkey1.pem
+        dest: ./../../ssl/{{ domain_name }}/privkey.pem
+        mode: '0644'
+        flat: true
